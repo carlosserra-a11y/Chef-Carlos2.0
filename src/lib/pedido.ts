@@ -166,8 +166,6 @@ const ROTULOS: readonly Rotulos[] = ['completos', 'curtos', 'agrupados'];
 /** Teto do link: o WhatsApp aceitou 16 mil caracteres nos testes; a folga cobre navegadores de outros apps. */
 export const LIMITE_LINK = 8000;
 
-const PERGUNTA_FINAL = 'Poderia me passar as datas disponíveis?';
-
 // Espaço comum no lugar do espaço inseparável do Intl: a mensagem fica mais curta e fácil de copiar.
 const reais = (valor: number): string => formatarBRL(valor).replace(/ /g, ' ');
 
@@ -210,13 +208,12 @@ function blocoPedido({ cliente, condicoes, numeroCliente }: DadosPedido, total: 
     `*Entrega:* ${condicoes.entrega}`,
     `*Brinde:* ${condicoes.brinde}`,
     ...(observacoes ? [`*Observações:* ${observacoes}`] : []),
-    '',
   ];
 }
 
 /**
  * Única mensagem do site para o WhatsApp: ceias, quantas pessoas, todos os adicionais com quantidade e
- * valor, total e o pedido de datas. Devolve null sem ceia no carrinho, para nunca sair mensagem incompleta.
+ * valor e o total. Devolve null sem ceia no carrinho, para nunca sair mensagem incompleta.
  */
 export function montarMensagemWhatsApp(
   carrinho: readonly ItemCarrinho[],
@@ -235,10 +232,13 @@ export function montarMensagemWhatsApp(
     ...(resumo.temValorACombinar ? ['_Extras sem preço na tabela: valores a combinar por aqui._'] : []),
     ...(pedido ? blocoPedido(pedido, resumo.total) : []),
     ...(fora.length > 0
-      ? ['📝 Também marquei no site (fora do total):', ...fora.map((c) => `• ${c.nome}: ${emUmaLinha(c, rotulos)}`)]
+      ? [
+          ...(pedido ? [''] : []), // separa dos dados do cliente
+          '📝 Também marquei no site (fora do total):',
+          ...fora.map((c) => `• ${c.nome}: ${emUmaLinha(c, rotulos)}`),
+        ]
       : []),
     ...(duvida ? [`❓ Também quero saber sobre: ${duvida.nome}`] : []),
-    PERGUNTA_FINAL,
   ].join('\n');
 }
 

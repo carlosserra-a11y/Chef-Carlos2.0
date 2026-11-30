@@ -47,7 +47,6 @@ test('ceia sem adicionais segue o formato pedido pelo Chef', () => {
       '➕ Adicionais:',
       'Sem adicionais',
       '💰 Total: R$ 599,90',
-      'Poderia me passar as datas disponíveis?',
     ].join('\n'),
   );
 });
@@ -61,7 +60,6 @@ test('ceia com 1 adicional leva item, quantidade, valor e total somado', () => {
       '➕ Adicionais:',
       '• Chester assado (3 a 4 kg) x1 – R$ 299,90',
       '💰 Total: R$ 899,80',
-      'Poderia me passar as datas disponíveis?',
     ].join('\n'),
   );
 });
@@ -88,7 +86,7 @@ test('carrinho vazio ou sem ceia conhecida não gera mensagem', () => {
   assert.equal(linkPedidoWhatsApp(NUMERO, [], catalogo), null);
 });
 
-test('pedido do formulário leva pagamento, dados do cliente e termina com a pergunta das datas', () => {
+test('pedido do formulário leva pagamento, dados do cliente e termina nos dados do cliente', () => {
   const msg = montarMensagemWhatsApp([item('a', 'ceia-4', { farofa: 2 })], catalogo, { pedido });
   assert.ok(msg);
   const linhas = msg.split('\n');
@@ -107,7 +105,8 @@ test('pedido do formulário leva pagamento, dados do cliente e termina com a per
   ]) {
     assert.ok(linhas.includes(linha), linha);
   }
-  assert.equal(linhas.at(-1), 'Poderia me passar as datas disponíveis?');
+  assert.equal(linhas.at(-1), '*Observações:* Sem lactose');
+  assert.doesNotMatch(msg, /datas disponíveis/);
 });
 
 test('sem número de cliente o rótulo sai sem "nº"', () => {
@@ -174,7 +173,7 @@ test('"Tirar dúvidas" com carrinho montado manda o carrinho e diz sobre qual ou
   const linhas = msg.split('\n');
   assert.ok(linhas.includes('• Chester assado (3 a 4 kg) x1 – R$ 299,90'));
   assert.ok(linhas.includes('💰 Total: R$ 899,80'));
-  assert.equal(linhas.at(-2), '❓ Também quero saber sobre: Ceia de 10 a 12 pessoas');
+  assert.equal(linhas.at(-1), '❓ Também quero saber sobre: Ceia de 10 a 12 pessoas');
 });
 
 test('sem a linha de dúvida quando a ceia na tela já está na mensagem', () => {
