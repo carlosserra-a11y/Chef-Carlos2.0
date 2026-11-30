@@ -9,13 +9,13 @@ import {
   PAGAMENTO_CONDICOES,
   PAGAMENTO_FORMAS,
   PRAZO_PEDIDOS_TEXTO,
-  WHATSAPP_NUMERO,
   foto,
   miniatura,
 } from '../data/menuData.ts';
-import { comExtra } from '../lib/carrinho.ts';
+import { useLinkWhatsApp } from '../hooks/useLinkWhatsApp.ts';
+import type { Selecoes } from '../lib/carrinho.ts';
 import { formatarBRL } from '../lib/formato.ts';
-import { linkWhatsApp, valorExtras } from '../lib/pedido.ts';
+import { valorExtras } from '../lib/pedido.ts';
 import type { Ceia, CeiaId } from '../types.ts';
 import { CeiaIllustration } from './CeiaIllustration.tsx';
 import { ExtrasSelector } from './ExtrasSelector.tsx';
@@ -23,13 +23,18 @@ import { WhatsAppIcon } from './ui/BrandIcons.tsx';
 import { Reveal, SUAVE } from './ui/Reveal.tsx';
 import { SectionHeading } from './ui/SectionHeading.tsx';
 
+const SEM_EXTRAS: Readonly<Record<string, number>> = {};
+
 type Props = {
   selecionada: CeiaId;
   onSelecionar: (id: CeiaId) => void;
-  onAdicionar: (id: CeiaId, extras: Record<string, number>) => void;
+  /** Adicionais marcados em cada ceia, ainda fora do pedido (ficam guardados ao trocar de aba). */
+  selecoes: Selecoes;
+  onAlterarExtra: (id: CeiaId, extraId: string, quantidade: number) => void;
+  onAdicionar: (id: CeiaId) => void;
 };
 
-export function CeiasShowcase({ selecionada, onSelecionar, onAdicionar }: Props) {
+export function CeiasShowcase({ selecionada, onSelecionar, selecoes, onAlterarExtra, onAdicionar }: Props) {
   const ceia = CEIAS.find((c) => c.id === selecionada) ?? CEIAS[0];
   const abas = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -94,7 +99,12 @@ export function CeiasShowcase({ selecionada, onSelecionar, onAdicionar }: Props)
             transition={{ duration: 0.5, ease: SUAVE }}
             className="mt-8"
           >
-            <PainelCeia ceia={ceia} onAdicionar={onAdicionar} />
+            <PainelCeia
+              ceia={ceia}
+              extras={selecoes[ceia.id] ?? SEM_EXTRAS}
+              onAlterarExtra={(extraId, quantidade) => onAlterarExtra(ceia.id, extraId, quantidade)}
+              onAdicionar={() => onAdicionar(ceia.id)}
+            />
           </motion.div>
         </AnimatePresence>
       </div>
@@ -118,7 +128,7 @@ function CartaoCeia({ ceia, ativa, onClick, onKeyDown, refBotao }: CartaoProps) 
       type="button"
       role="tab"
       aria-selected={ativa}
-      aria-controls={`painel-${ceia.id}`}
+      aria-controls={ativa ? `painel-${ceia.id}` : undefined}
       tabIndex={ativa ? 0 : -1}
       onClick={onClick}
       onKeyDown={onKeyDown}
@@ -145,20 +155,21 @@ function CartaoCeia({ ceia, ativa, onClick, onKeyDown, refBotao }: CartaoProps) 
   );
 }
 
-function PainelCeia({ ceia, onAdicionar }: { ceia: Ceia; onAdicionar: Props['onAdicionar'] }) {
-  const [extras, setExtras] = useState<Record<string, number>>({});
+type PainelProps = {
+  ceia: Ceia;
+  extras: Readonly<Record<string, number>>;
+  onAlterarExtra: (extraId: string, quantidade: number) => void;
+  onAdicionar: () => void;
+};
+
+function PainelCeia({ ceia, extras, onAlterarExtra, onAdicionar }: PainelProps) {
+  const linkDuvidas = useLinkWhatsApp(undefined, ceia.id);
   const [visao, setVisao] = useState<'fotos' | 'composicao'>('fotos');
   const [fotoAtiva, setFotoAtiva] = useState(0);
   const totalExtras = Object.values(extras).reduce((s, q) => s + q, 0);
   const valorAdicionais = valorExtras(extras, EXTRAS);
   const total = ceia.preco + valorAdicionais;
   const atual = ceia.fotos[fotoAtiva] ?? ceia.fotos[0];
-  const mensagem = `Olá, Chef Carlos! Tenho interesse na ${ceia.nome} (${formatarBRL(ceia.preco)}). Pode me passar as datas disponíveis?`;
-
-  const adicionar = () => {
-    onAdicionar(ceia.id, extras);
-    setExtras({});
-  };
 
   return (
     <div className="grid gap-6 rounded-[2rem] border border-white/10 bg-white/[0.03] p-4 md:p-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-10 lg:p-10 [&>*]:min-w-0">
@@ -267,7 +278,7 @@ function PainelCeia({ ceia, onAdicionar }: { ceia: Ceia; onAdicionar: Props['onA
             <p className="text-xs text-carrara/55">{totalExtras > 0 ? `${totalExtras} selecionado(s)` : 'opcional'}</p>
           </div>
           <div className="rolagem-fina mt-2 max-h-64 overflow-y-auto pr-2">
-            <ExtrasSelector extras={EXTRAS} valores={extras} onAlterar={(id, q) => setExtras((atual) => comExtra(atual, id, q))} escuro />
+            <ExtrasSelector extras={EXTRAS} valores={extras} onAlterar={onAlterarExtra} escuro />
           </div>
         </div>
 
@@ -294,16 +305,14 @@ function PainelCeia({ ceia, onAdicionar }: { ceia: Ceia; onAdicionar: Props['onA
           </div>
           <div className="flex flex-wrap gap-2">
             <a
-              href={linkWhatsApp(WHATSAPP_NUMERO, mensagem)}
-              target="_blank"
-              rel="noopener noreferrer"
+              {...linkDuvidas}
               className="inline-flex items-center gap-2 rounded-full border border-white/20 px-5 py-3.5 text-sm font-semibold transition hover:border-whatsapp hover:text-[#4fd389]"
             >
               <WhatsAppIcon className="size-4" /> Tirar dúvidas
             </a>
             <button
               type="button"
-              onClick={adicionar}
+              onClick={onAdicionar}
               className="inline-flex items-center gap-2 rounded-full bg-ouro px-6 py-3.5 text-sm font-bold text-tinta transition hover:-translate-y-0.5 hover:bg-[#c7a46c] active:translate-y-0"
             >
               <ShoppingBag className="size-4" aria-hidden="true" /> Encomendar ceia

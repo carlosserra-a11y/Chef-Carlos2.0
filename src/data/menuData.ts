@@ -181,7 +181,7 @@ export const CEIAS: Ceia[] = [
 export const EXTRAS: Extra[] = [
   { id: 'chester', nome: 'Chester assado', porcao: '3 a 4 kg', preco: 299.9 },
   { id: 'lombo', nome: 'Lombo suíno à Califórnia', porcao: '1 kg', preco: 149.9 },
-  { id: 'salmao', nome: 'Salmão com crosta de limão siciliano e parmesão', porcao: '1 kg', preco: 250 },
+  { id: 'salmao', nome: 'Salmão com crosta de limão siciliano e parmesão', nomeCurto: 'Salmão', porcao: '1 kg', preco: 250 },
   { id: 'arroz-branco', nome: 'Arroz branco', porcao: '1,5 kg', preco: 39.9 },
   {
     id: 'arroz-grega', nome: 'Arroz à grega', porcao: '1,5 kg', preco: 49.9,
@@ -199,7 +199,10 @@ export const EXTRAS: Extra[] = [
   { id: 'waldorf', nome: 'Salada Waldorf', porcao: '800 g', preco: 59.9 },
   { id: 'quiche', nome: 'Quiche de peito de peru', porcao: '1 kg', preco: 119.9 },
   { id: 'quiche-queijos', nome: 'Quiche quatro queijos', porcao: '1 kg', preco: 119.9 },
-  { id: 'pave', nome: 'Pavê de chocolate meio amargo com creme de baunilha', porcao: '1 kg', preco: 99.9 },
+  { id: 'pave', nome: 'Pavê de chocolate meio amargo com creme de baunilha', nomeCurto: 'Pavê', porcao: '1 kg', preco: 99.9 },
   { id: 'cheesecake', nome: 'Cheesecake de frutas vermelhas', porcao: '1,5 kg', preco: 159.9 },
   { id: 'pudim', nome: 'Pudim', porcao: '1 kg', preco: 89.9 },
 ];
+
+/** Ceias e adicionais juntos, como o resumo do pedido e a mensagem do WhatsApp consultam. */
+export const CATALOGO = { ceias: CEIAS, extras: EXTRAS };

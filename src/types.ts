@@ -54,6 +54,8 @@ export interface Ceia {
 export interface Extra {
   id: string;
   nome: string;
+  /** Rótulo usado na mensagem do WhatsApp quando o pedido é grande demais para o texto completo. */
+  nomeCurto?: string;
   porcao: string;
   /** Ingredientes ou detalhes mostrados abaixo do nome. */
   descricao?: string;

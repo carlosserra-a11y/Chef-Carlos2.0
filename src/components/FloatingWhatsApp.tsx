@@ -1,16 +1,14 @@
 import { motion } from 'motion/react';
-import { WHATSAPP_NUMERO } from '../data/menuData.ts';
-import { linkWhatsApp } from '../lib/pedido.ts';
+import { useLinkWhatsApp } from '../hooks/useLinkWhatsApp.ts';
 import { WhatsAppIcon } from './ui/BrandIcons.tsx';
 
 const MENSAGEM = 'Olá, Chef Carlos! Vim pelo site e gostaria de mais informações.';
 
 export function FloatingWhatsApp() {
+  const link = useLinkWhatsApp(MENSAGEM);
   return (
     <motion.a
-      href={linkWhatsApp(WHATSAPP_NUMERO, MENSAGEM)}
-      target="_blank"
-      rel="noopener noreferrer"
+      {...link}
       aria-label="Conversar com o Chef no WhatsApp"
       initial={{ scale: 0, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}

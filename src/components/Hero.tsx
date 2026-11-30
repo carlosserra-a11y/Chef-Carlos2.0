@@ -1,8 +1,10 @@
 import { ArrowDown, Sparkles } from 'lucide-react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import { useRef } from 'react';
-import { INSTAGRAM_URL, INSTAGRAM_USUARIO, WHATSAPP_NUMERO, foto } from '../data/menuData.ts';
-import { linkWhatsApp } from '../lib/pedido.ts';
+import { INSTAGRAM_URL, INSTAGRAM_USUARIO, PRAZO_PEDIDOS_ISO, foto } from '../data/menuData.ts';
+import { useLinkWhatsApp } from '../hooks/useLinkWhatsApp.ts';
+import { dataLocalIso } from '../lib/datas.ts';
+import { pedidosAbertos } from '../lib/pedido.ts';
 import { InstagramIcon, WhatsAppIcon } from './ui/BrandIcons.tsx';
 import { SUAVE } from './ui/Reveal.tsx';
 
@@ -27,6 +29,8 @@ function SeloNatal() {
 export function Hero({ iniciar }: Props) {
   const secao = useRef<HTMLElement>(null);
   const reduzir = useReducedMotion();
+  const linkWhatsApp = useLinkWhatsApp(MENSAGEM_HERO);
+  const abertos = pedidosAbertos(dataLocalIso(new Date()), PRAZO_PEDIDOS_ISO);
   const { scrollYProgress } = useScroll({ target: secao, offset: ['start start', 'end start'] });
   const mover = (px: number) => (reduzir ? [0, 0] : [0, px]);
   const yFundo = useTransform(scrollYProgress, [0, 1], mover(220));
@@ -56,7 +60,7 @@ export function Hero({ iniciar }: Props) {
       <div className="mx-auto grid min-h-[100svh] max-w-7xl items-center gap-12 px-5 pb-20 pt-32 md:px-8 lg:grid-cols-12 lg:gap-8 lg:pt-28">
         <motion.div style={{ y: yTexto, opacity: opacidade }} className="lg:col-span-7">
           <motion.p {...entrada(0.1)} className="mb-6 inline-flex items-center gap-2 rounded-full border border-ouro/40 bg-white/60 px-4 py-1.5 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-ouro-escuro sm:text-xs sm:tracking-[0.28em]">
-            <Sparkles className="size-3.5" aria-hidden="true" /> Ceia de Natal 2026 · encomendas abertas
+            <Sparkles className="size-3.5" aria-hidden="true" /> Ceia de Natal 2026 · encomendas {abertos ? 'abertas' : 'encerradas'}
           </motion.p>
           <motion.h1 {...entrada(0.25)} id="titulo-hero" className="font-display text-[clamp(2.9rem,1.4rem+5.6vw,6.4rem)] font-semibold leading-[0.92] tracking-[-0.01em] text-tinta">
             A sua Ceia de Natal
@@ -75,7 +79,7 @@ export function Hero({ iniciar }: Props) {
               Conheça nossos produtos
               <ArrowDown className="size-4 transition group-hover:translate-y-0.5" aria-hidden="true" />
             </a>
-            <a href={linkWhatsApp(WHATSAPP_NUMERO, MENSAGEM_HERO)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full bg-whatsapp px-6 py-4 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:brightness-110">
+            <a {...linkWhatsApp} className="inline-flex items-center gap-2 rounded-full bg-whatsapp px-6 py-4 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:brightness-110">
               <WhatsAppIcon /> Falar no WhatsApp
             </a>
             <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full px-4 py-4 text-sm font-semibold text-grafite underline-offset-4 transition hover:text-tinta hover:underline">

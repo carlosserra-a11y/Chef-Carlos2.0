@@ -1,70 +1,39 @@
-// Abre o WhatsApp com a comanda do pedido, numerando o cliente novo sem cair no bloqueio de pop-up.
+// Leva o cliente ao WhatsApp com o pedido, numerando quem é novo.
+// A própria página vai ao WhatsApp (sem janela nova): navegadores do Instagram, do Facebook e bloqueadores
+// de pop-up descartam window.open sem avisar, e o pedido se perdia.
 
-/** O que o envio usa de uma aba do navegador (a janela devolvida por window.open atende a este formato). */
-export interface AbaNavegador {
-  closed: boolean;
-  opener: unknown;
-  location: { href: string };
-  document?: { title: string; body: { textContent: string | null } | null };
-  close?: () => void;
+export interface PedidoPronto {
+  link: string;
 }
 
-export interface OpcoesEnvio {
+export interface OpcoesEnvio<P extends PedidoPronto> {
   /** Número já salvo deste cliente, ou null se ele ainda não tem. */
   numeroSalvo: number | null;
-  abrir: (url: string, alvo: string, recursos?: string) => AbaNavegador | null;
-  /** Plano B quando o pop-up é bloqueado: leva a própria página ao WhatsApp. */
-  irPara: (url: string) => void;
   obterNumero: () => Promise<number | null>;
-  montarLink: (numeroCliente: number | null) => string;
+  /** Lê o carrinho no momento do envio; null quando não há ceia para pedir. */
+  montarPedido: (numeroCliente: number | null) => P | null;
+  irPara: (url: string) => void;
 }
 
-export type ResultadoEnvio = { enviado: true; numero: number | null } | { enviado: false };
+export type ResultadoEnvio<P> = { enviado: true; numero: number | null; pedido: P } | { enviado: false };
 
-const AGUARDE = 'Abrindo o WhatsApp do Chef Carlos Jr…';
-
-function mostrarAguarde(aba: AbaNavegador): void {
-  try {
-    if (!aba.document) return;
-    aba.document.title = AGUARDE;
-    if (aba.document.body) aba.document.body.textContent = AGUARDE;
-  } catch {
-    // Só um aviso visual: se o navegador não deixar escrever na aba, ela fica em branco até o WhatsApp abrir.
+/** Com número salvo tudo acontece ainda dentro do toque do cliente; sem ele, espera o contador. */
+export async function enviarPedidoWhatsApp<P extends PedidoPronto>({
+  numeroSalvo,
+  obterNumero,
+  montarPedido,
+  irPara,
+}: OpcoesEnvio<P>): Promise<ResultadoEnvio<P>> {
+  let numero = numeroSalvo;
+  if (numero === null) {
+    try {
+      numero = await obterNumero();
+    } catch {
+      numero = null; // sem número o pedido segue do mesmo jeito
+    }
   }
-}
-
-/**
- * Cliente com número salvo: abre o WhatsApp na hora. Cliente novo: a aba abre já no clique
- * (depois da espera pelo número o navegador bloquearia o pop-up) e só então recebe o link numerado.
- * Se o cliente fechar essa aba durante a espera, o envio é cancelado.
- */
-export async function enviarPedidoWhatsApp(opcoes: OpcoesEnvio): Promise<ResultadoEnvio> {
-  const { numeroSalvo, abrir, irPara, obterNumero, montarLink } = opcoes;
-  if (numeroSalvo !== null) {
-    abrir(montarLink(numeroSalvo), '_blank', 'noopener,noreferrer');
-    return { enviado: true, numero: numeroSalvo };
-  }
-
-  const aba = abrir('', '_blank');
-  if (aba) {
-    aba.opener = null;
-    mostrarAguarde(aba);
-  }
-  let numero: number | null;
-  try {
-    numero = await obterNumero();
-  } catch {
-    numero = null; // sem número o pedido segue do mesmo jeito
-  }
-  if (aba?.closed) return { enviado: false };
-  let link: string;
-  try {
-    link = montarLink(numero);
-  } catch (erro) {
-    aba?.close?.(); // não deixa a aba presa em "Abrindo o WhatsApp…"
-    throw erro;
-  }
-  if (aba) aba.location.href = link;
-  else irPara(link);
-  return { enviado: true, numero };
+  const pedido = montarPedido(numero);
+  if (!pedido) return { enviado: false };
+  irPara(pedido.link);
+  return { enviado: true, numero, pedido };
 }

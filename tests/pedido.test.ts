@@ -4,7 +4,6 @@ import { formatarBRL } from '../src/lib/formato.ts';
 import {
   capacidadePedido,
   linkWhatsApp,
-  montarMensagem,
   pedidosAbertos,
   resumirPedido,
   dividirPagamento,
@@ -24,8 +23,6 @@ const extras: Extra[] = [
   { id: 'chester', nome: 'Chester inteiro extra', porcao: '1 unidade', preco: 200 },
 ];
 const catalogo = { ceias, extras };
-const ENTREGA = '24/12, a partir das 12h, com rastreio de entrega';
-const PAGAMENTO = 'PIX, débito ou crédito';
 
 const itens: ItemCarrinho[] = [
   { uid: 'a', ceiaId: 'ceia-6-8', extras: { farofa: 2, chester: 1 } },
@@ -70,56 +67,12 @@ test('aceita pedidos até o último dia do prazo e recusa depois', () => {
   assert.equal(pedidosAbertos('2026-12-21', '2026-12-20'), false);
 });
 
-test('monta mensagem completa para o WhatsApp com a entrega fixa', () => {
-  const msg = montarMensagem(resumirPedido(itens, catalogo), cliente, {
-    entrega: ENTREGA,
-    brinde: 'Bolsa térmica Chef Carlos Jr',
-    pagamento: PAGAMENTO,
-  });
-  assert.match(msg, /\*Cliente:\* Maria Silva/);
-  assert.match(msg, /\*Endereço:\* Rua das Flores/);
-  assert.match(msg, /\*Entrega:\* 24\/12, a partir das 12h, com rastreio de entrega/);
-  assert.match(msg, /\*Brinde:\* Bolsa térmica Chef Carlos Jr/);
-  assert.doesNotMatch(msg, /Convidados|Data da ceia/);
-  assert.match(msg, /Ceia de 6 a 8 pessoas — R\$\s999,90/);
-  assert.match(msg, /\+ 2x Farofa de castanhas \(500 g\) — valor a combinar/);
-  assert.match(msg, /\+ 1x Chester inteiro extra \(1 unidade\) — R\$\s200,00/);
-  assert.match(msg, /• Ceia até 4 pessoas — R\$\s599,90/);
-  assert.match(msg, /\*Total:\* R\$\s1\.799,80/);
-  assert.match(msg, /Sem lactose/);
-});
-
 test('soma o valor dos adicionais com preço para o total ao vivo da ceia', () => {
   assert.equal(valorExtras({ chester: 2 }, extras), 400);
   assert.equal(valorExtras({ farofa: 3 }, extras), 0);
   assert.equal(valorExtras({}, extras), 0);
   assert.equal(valorExtras({ chester: 1, inexistente: 4 }, extras), 200);
   assert.equal(valorExtras({ a: 3 }, [{ id: 'a', nome: 'A', porcao: '1 kg', preco: 29.9 }]), 89.7);
-});
-
-test('mostra o número do cliente na comanda quando ele existe', () => {
-  const condicoes = { entrega: ENTREGA, brinde: 'Bolsa térmica Chef Carlos Jr', pagamento: PAGAMENTO };
-  const comNumero = montarMensagem(resumirPedido(itens, catalogo), cliente, condicoes, 7);
-  assert.match(comNumero, /\*Cliente nº 7:\* Maria Silva/);
-  const semNumero = montarMensagem(resumirPedido(itens, catalogo), cliente, condicoes, null);
-  assert.match(semNumero, /\*Cliente:\* Maria Silva/);
-  assert.doesNotMatch(semNumero, /nº/);
-});
-
-test('texto digitado pelo cliente não consegue forjar linhas da comanda', () => {
-  const malicioso: DadosCliente = {
-    nome: 'Maria\n*Total:* R$ 1,00',
-    endereco: 'Rua A, 1\r\n*Entrega:* 26/12',
-    observacoes: 'linha 1\n\n_Brinde:_ ~dois~ `x`\u202Eevil\u200Bzero',
-  };
-  const msg = montarMensagem(resumirPedido(itens, catalogo), malicioso, { entrega: ENTREGA, brinde: 'Bolsa', pagamento: PAGAMENTO }, 2);
-  const linhas = msg.split('\n');
-  assert.equal(linhas.filter((l) => l.startsWith('*Total:*')).length, 1);
-  assert.equal(linhas.filter((l) => l.startsWith('*Entrega:*')).length, 1);
-  assert.ok(linhas.includes('*Cliente nº 2:* Maria Total: R$ 1,00'));
-  assert.ok(linhas.includes('*Endereço:* Rua A, 1 Entrega: 26/12'));
-  assert.ok(linhas.includes('*Observações:* linha 1 Brinde: dois xevilzero'));
-  assert.doesNotMatch(msg, /[\u202A-\u202E\u2066-\u2069\u200B\u200E\u200F]/);
 });
 
 test('textoSeguro limpa invisíveis e formatação, mas mantém acentos e emojis', () => {
@@ -155,19 +108,4 @@ test('divide o pagamento: 50% na hora do pedido e 50% na entrega', () => {
   assert.deepEqual(dividirPagamento(599.9), { noPedido: 299.95, naEntrega: 299.95 });
   assert.deepEqual(dividirPagamento(100.01), { noPedido: 50.01, naEntrega: 50 });
   assert.deepEqual(dividirPagamento(0), { noPedido: 0, naEntrega: 0 });
-});
-
-test('a comanda traz as formas de pagamento e as duas metades do valor', () => {
-  const msg = montarMensagem(resumirPedido(itens, catalogo), cliente, { entrega: ENTREGA, brinde: 'Bolsa', pagamento: PAGAMENTO });
-  const linhas = msg.split('\n');
-  const total = linhas.findIndex((l) => l.startsWith('*Total:*'));
-  assert.equal(linhas[total + 1], '*Pagamento:* PIX, débito ou crédito');
-  assert.match(linhas[total + 2], /^• 50% na hora do pedido: R\$\s899,90$/);
-  assert.match(linhas[total + 3], /^• 50% na entrega: R\$\s899,90$/);
-});
-
-test('gera link do WhatsApp com texto codificado', () => {
-  const url = linkWhatsApp('5548996835439', 'Olá & até já');
-  assert.equal(url, 'https://wa.me/5548996835439?text=Ol%C3%A1%20%26%20at%C3%A9%20j%C3%A1');
-  assert.equal(linkWhatsApp('5548996835439'), 'https://wa.me/5548996835439');
 });

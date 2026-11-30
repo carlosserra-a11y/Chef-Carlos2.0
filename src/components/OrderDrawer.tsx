@@ -1,8 +1,9 @@
-import { CheckCircle2, ChevronDown, CreditCard, Gift, ShoppingBag, Trash2, Truck, Users, X } from 'lucide-react';
+import { ChevronDown, CreditCard, Gift, ShoppingBag, Trash2, Truck, Users, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import {
   BRINDE_TEXTO,
+  CATALOGO,
   CEIAS,
   CONTADOR_CLIENTES_URL,
   ENTREGA_TEXTO,
@@ -15,50 +16,57 @@ import {
 } from '../data/menuData.ts';
 import { useBloqueioRolagem } from '../hooks/useBloqueioRolagem.ts';
 import type { AcaoCarrinho } from '../lib/carrinho.ts';
+import { dataLocalIso } from '../lib/datas.ts';
 import { formatarBRL } from '../lib/formato.ts';
 import { enviarPedidoWhatsApp } from '../lib/envioPedido.ts';
 import { armazenamentoDoNavegador, lerNumeroSalvo, obterNumeroCliente } from '../lib/numeroCliente.ts';
 import {
   capacidadePedido,
   dividirPagamento,
-  linkWhatsApp,
-  montarMensagem,
+  linkPedidoWhatsApp,
   pedidosAbertos,
   resumirPedido,
   validarCliente,
   valorExtras,
   type DadosCliente,
   type ErrosCliente,
+  type LinkPedido,
 } from '../lib/pedido.ts';
 import type { ItemCarrinho } from '../types.ts';
+import { AdicionaisMarcados } from './AdicionaisMarcados.tsx';
 import { ExtrasSelector } from './ExtrasSelector.tsx';
+import { PedidoPronto } from './PedidoPronto.tsx';
 import { WhatsAppIcon } from './ui/BrandIcons.tsx';
 import { SUAVE } from './ui/Reveal.tsx';
 
-const CATALOGO = { ceias: CEIAS, extras: EXTRAS };
 const CONDICOES = { entrega: ENTREGA_TEXTO, brinde: BRINDE_TEXTO, pagamento: PAGAMENTO_FORMAS };
 const VAZIO: DadosCliente = { nome: '', endereco: '', observacoes: '' };
 const FOCAVEIS = 'a[href], button:not([disabled]), input, textarea, select, [tabindex]:not([tabindex="-1"])';
 
-const hojeLocal = (): string => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+type Escolha = { itens: readonly ItemCarrinho[]; marcados: readonly ItemCarrinho[] };
 
-type Props = {
+/** O que foi mandado ao WhatsApp e a escolha do cliente naquele envio. */
+type PedidoEnviado = LinkPedido & Escolha & { numero: number | null };
+
+type Props = Escolha & {
   aberto: boolean;
-  itens: readonly ItemCarrinho[];
   despachar: (acao: AcaoCarrinho) => void;
+  onIncluirMarcados: (item: ItemCarrinho) => void;
+  onConcluir: () => void;
   onFechar: () => void;
 };
 
-export function OrderDrawer({ aberto, itens, despachar, onFechar }: Props) {
+export function OrderDrawer({ aberto, itens, marcados, despachar, onIncluirMarcados, onConcluir, onFechar }: Props) {
   // O formulário vive aqui (fora do painel animado) para não se perder ao fechar e reabrir.
   const [dados, setDados] = useState<DadosCliente>(VAZIO);
-  const [enviado, setEnviado] = useState(false);
-  const [numeroCliente, setNumeroCliente] = useState<number | null>(null);
+  const [enviado, setEnviado] = useState<PedidoEnviado | null>(null);
   // Fica aqui (e não no conteúdo) para fechar e reabrir a gaveta durante o envio não liberar um segundo envio.
   const [enviando, setEnviando] = useState(false);
+  // O envio pode esperar o número do cliente: a mensagem é montada com o carrinho deste instante, não o do clique.
+  const escolhaAtual = useRef<Escolha>({ itens, marcados });
+  useEffect(() => {
+    escolhaAtual.current = { itens, marcados };
+  }, [itens, marcados]);
   const painel = useRef<HTMLElement>(null);
   const fechar = useRef<HTMLButtonElement>(null);
   useBloqueioRolagem(aberto);
@@ -75,10 +83,6 @@ export function OrderDrawer({ aberto, itens, despachar, onFechar }: Props) {
     };
   }, [aberto, onFechar]);
 
-  useEffect(() => {
-    if (itens.length > 0) setEnviado(false);
-  }, [itens.length]);
-
   // Mantém o Tab dentro do painel enquanto ele está aberto.
   const prenderFoco = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== 'Tab' || !painel.current) return;
@@ -94,11 +98,8 @@ export function OrderDrawer({ aberto, itens, despachar, onFechar }: Props) {
     }
   };
 
-  const aoEnviar = (numero: number | null) => {
-    setNumeroCliente(numero);
-    setEnviado(true);
-    despachar({ tipo: 'limpar' });
-  };
+  // Qualquer mudança na escolha cria outra lista: a tela de pedido pronto some e nunca reenvia texto antigo.
+  const pronto = enviado && enviado.itens === itens && enviado.marcados === marcados ? enviado : null;
 
   return (
     <AnimatePresence>
@@ -125,19 +126,31 @@ export function OrderDrawer({ aberto, itens, despachar, onFechar }: Props) {
                 <X className="size-5" />
               </button>
             </header>
-            {enviado && itens.length === 0 ? (
-              <Enviado numeroCliente={numeroCliente} onFechar={onFechar} />
-            ) : itens.length === 0 ? (
-              <Vazio onFechar={onFechar} />
+            {itens.length === 0 ? (
+              <Vazio marcados={marcados} onIncluir={onIncluirMarcados} onFechar={onFechar} />
+            ) : pronto ? (
+              <PedidoPronto
+                link={pronto.link}
+                mensagem={pronto.mensagem}
+                numeroCliente={pronto.numero}
+                onAlterar={() => setEnviado(null)}
+                onConcluir={() => {
+                  setEnviado(null);
+                  onConcluir();
+                }}
+              />
             ) : (
               <Conteudo
                 itens={itens}
+                marcados={marcados}
+                escolhaAtual={escolhaAtual}
                 despachar={despachar}
+                onIncluirMarcados={onIncluirMarcados}
                 dados={dados}
                 setDados={setDados}
                 enviando={enviando}
                 setEnviando={setEnviando}
-                onEnviado={aoEnviar}
+                onEnviado={setEnviado}
               />
             )}
           </motion.aside>
@@ -147,11 +160,21 @@ export function OrderDrawer({ aberto, itens, despachar, onFechar }: Props) {
   );
 }
 
-function Vazio({ onFechar }: { onFechar: () => void }) {
+type VazioProps = {
+  marcados: readonly ItemCarrinho[];
+  onIncluir: Props['onIncluirMarcados'];
+  onFechar: () => void;
+};
+
+function Vazio({ marcados, onIncluir, onFechar }: VazioProps) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-10 text-center">
       <p className="font-script text-5xl text-ouro-escuro">Mesa vazia</p>
-      <p className="text-sm text-pedra">Escolha uma das três ceias e acrescente os adicionais para montar o seu pedido.</p>
+      <p className="text-sm text-pedra">
+        Escolha uma das três ceias e acrescente os adicionais para montar o seu pedido. O envio pelo WhatsApp aparece assim
+        que houver uma ceia aqui.
+      </p>
+      <AdicionaisMarcados marcados={marcados} onIncluir={onIncluir} />
       <a href="#ceias" onClick={onFechar} className="mt-2 rounded-full bg-tinta px-6 py-3 text-sm font-semibold text-carrara">
         Ver ceias
       </a>
@@ -159,44 +182,26 @@ function Vazio({ onFechar }: { onFechar: () => void }) {
   );
 }
 
-function Enviado({ numeroCliente, onFechar }: { numeroCliente: number | null; onFechar: () => void }) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-10 text-center" role="status">
-      <CheckCircle2 className="size-12 text-oliva" aria-hidden="true" />
-      <p className="font-display text-3xl font-semibold text-tinta">Pedido enviado!</p>
-      {numeroCliente !== null && (
-        <p className="rounded-2xl border border-ouro/50 bg-white px-5 py-3 text-sm text-grafite">
-          Seu número de cliente: <strong className="font-display text-2xl text-ouro-escuro">nº {numeroCliente}</strong>
-        </p>
-      )}
-      <p className="text-sm text-pedra">
-        Abrimos o WhatsApp com o seu pedido completo. É só tocar em enviar por lá: o Chef Carlos responde para confirmar a data e a entrega.
-      </p>
-      <button type="button" onClick={onFechar} className="mt-2 rounded-full bg-tinta px-6 py-3 text-sm font-semibold text-carrara">
-        Voltar ao site
-      </button>
-    </div>
-  );
-}
-
-type ConteudoProps = {
-  itens: readonly ItemCarrinho[];
+type ConteudoProps = Escolha & {
+  escolhaAtual: RefObject<Escolha>;
   despachar: Props['despachar'];
+  onIncluirMarcados: Props['onIncluirMarcados'];
   dados: DadosCliente;
   setDados: (atualizar: (d: DadosCliente) => DadosCliente) => void;
   enviando: boolean;
   setEnviando: (enviando: boolean) => void;
-  onEnviado: (numeroCliente: number | null) => void;
+  onEnviado: (pedido: PedidoEnviado) => void;
 };
 
-function Conteudo({ itens, despachar, dados, setDados, enviando, setEnviando, onEnviado }: ConteudoProps) {
+function Conteudo(props: ConteudoProps) {
+  const { itens, marcados, escolhaAtual, despachar, onIncluirMarcados, dados, setDados, enviando, setEnviando, onEnviado } = props;
   const [erros, setErros] = useState<ErrosCliente>({});
   const [expandido, setExpandido] = useState<string | null>(null);
   const [falhaEnvio, setFalhaEnvio] = useState(false);
   const resumo = resumirPedido(itens, CATALOGO);
   const pagamento = dividirPagamento(resumo.total);
   const capacidade = capacidadePedido(itens, CEIAS);
-  const abertos = pedidosAbertos(hojeLocal(), PRAZO_PEDIDOS_ISO);
+  const abertos = pedidosAbertos(dataLocalIso(new Date()), PRAZO_PEDIDOS_ISO);
 
   const campo = (chave: keyof DadosCliente) => ({
     id: `pedido-${chave}`,
@@ -222,12 +227,19 @@ function Conteudo({ itens, despachar, dados, setDados, enviando, setEnviando, on
     try {
       const resultado = await enviarPedidoWhatsApp({
         numeroSalvo: lerNumeroSalvo(armazenamento),
-        abrir: (url, alvo, recursos) => window.open(url, alvo, recursos),
         irPara: (url) => window.location.assign(url),
         obterNumero: () => obterNumeroCliente({ url: CONTADOR_CLIENTES_URL, armazenamento }),
-        montarLink: (numero) => linkWhatsApp(WHATSAPP_NUMERO, montarMensagem(resumo, dados, CONDICOES, numero)),
+        montarPedido: (numero): PedidoEnviado | null => {
+          const atual = escolhaAtual.current;
+          const montado = linkPedidoWhatsApp(WHATSAPP_NUMERO, atual.itens, CATALOGO, {
+            foraDoPedido: atual.marcados,
+            pedido: { cliente: dados, condicoes: CONDICOES, numeroCliente: numero },
+          });
+          return montado && { ...montado, ...atual, numero };
+        },
       });
-      if (resultado.enviado) onEnviado(resultado.numero);
+      // Sem ceia nada é enviado; o carrinho vazio já mostra o aviso "Mesa vazia".
+      if (resultado.enviado) onEnviado(resultado.pedido);
     } catch {
       setFalhaEnvio(true); // aviso na tela; o carrinho continua montado para tentar de novo
     } finally {
@@ -293,6 +305,12 @@ function Conteudo({ itens, despachar, dados, setDados, enviando, setEnviando, on
           );
         })}
       </ul>
+
+      {marcados.length > 0 && (
+        <div className="mx-6 mb-2">
+          <AdicionaisMarcados marcados={marcados} onIncluir={onIncluirMarcados} />
+        </div>
+      )}
 
       <div className="mx-6 mt-2 rounded-2xl bg-tinta p-5 text-carrara">
         <div className="flex items-baseline justify-between">

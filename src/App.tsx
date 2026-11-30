@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { AvisoPrivacidade } from './components/AvisoPrivacidade.tsx';
 import { BrindeBolsa } from './components/BrindeBolsa.tsx';
 import { CeiasShowcase } from './components/CeiasShowcase.tsx';
@@ -12,7 +12,8 @@ import { Navbar } from './components/Navbar.tsx';
 import { OrderDrawer } from './components/OrderDrawer.tsx';
 import { ScrollProgress } from './components/ScrollProgress.tsx';
 import { CEIAS, EXTRAS } from './data/menuData.ts';
-import { carrinhoReducer, sanitizarCarrinho } from './lib/carrinho.ts';
+import { EscolhaContext } from './hooks/useLinkWhatsApp.ts';
+import { carrinhoReducer, comExtra, sanitizarCarrinho, selecoesPendentes, sobraAoIncluir, type Selecoes } from './lib/carrinho.ts';
 import { CHAVE_NUMERO_CLIENTE } from './lib/numeroCliente.ts';
 import { aplicarEscolhaPrivacidade, armazenamentoLocal, lerEscolhaPrivacidade, type EscolhaPrivacidade } from './lib/privacidade.ts';
 import type { CeiaId, ItemCarrinho } from './types.ts';
@@ -56,6 +57,10 @@ export default function App() {
   const [mostrarIntro, setMostrarIntro] = useState(() => lerArmazenamento('sessao', CHAVE_INTRO) !== '1');
   const [carrinhoAberto, setCarrinhoAberto] = useState(false);
   const [ceiaSelecionada, setCeiaSelecionada] = useState<CeiaId>('ceia-6-8');
+  // Adicionais marcados no cardápio e ainda fora do pedido: o WhatsApp e o carrinho precisam enxergá-los.
+  const [selecoes, setSelecoes] = useState<Selecoes>({});
+  const marcados = useMemo(() => selecoesPendentes(selecoes), [selecoes]);
+  const escolha = useMemo(() => ({ carrinho: itens, marcados }), [itens, marcados]);
   const [aviso, setAviso] = useState<string | null>(null);
   // null = ainda não escolheu (mostra o aviso de cookies); "recusado" = não guarda nada no navegador.
   const [privacidade, setPrivacidade] = useState<EscolhaPrivacidade | null>(() => lerEscolhaPrivacidade(armazenamentoLocal()));
@@ -81,13 +86,29 @@ export default function App() {
   const abrirCarrinho = useCallback(() => setCarrinhoAberto(true), []);
   const fecharCarrinho = useCallback(() => setCarrinhoAberto(false), []);
 
-  const adicionarCeia = (ceiaId: CeiaId, extras: Record<string, number>) => {
-    despachar({ tipo: 'adicionar', itens: [{ uid: novoId(), ceiaId, extras }] });
+  const alterarMarcado = (ceiaId: CeiaId, extraId: string, quantidade: number) =>
+    setSelecoes((atual) => ({ ...atual, [ceiaId]: comExtra(atual[ceiaId] ?? {}, extraId, quantidade) }));
+  const desmarcar = (ceiaId: CeiaId) => setSelecoes((atual) => ({ ...atual, [ceiaId]: {} }));
+
+  const adicionarCeia = (ceiaId: CeiaId) => {
+    despachar({ tipo: 'adicionar', itens: [{ uid: novoId(), ceiaId, extras: selecoes[ceiaId] ?? {} }] });
+    desmarcar(ceiaId);
     setAviso(`${CEIAS.find((c) => c.id === ceiaId)?.nome ?? 'Ceia'} adicionada ao pedido`);
   };
 
+  const incluirMarcados = (item: ItemCarrinho) => {
+    const sobra = sobraAoIncluir(itens, item);
+    despachar({ tipo: 'incluirExtras', item: { ...item, uid: novoId() } });
+    setSelecoes((atual) => ({ ...atual, [item.ceiaId]: sobra }));
+  };
+
+  const concluirPedido = () => {
+    despachar({ tipo: 'limpar' });
+    setSelecoes({});
+  };
+
   return (
-    <>
+    <EscolhaContext.Provider value={escolha}>
       <AnimatePresence>{mostrarIntro && <Intro onConcluir={concluirIntro} />}</AnimatePresence>
       <a href="#conteudo" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[90] focus:rounded-full focus:bg-tinta focus:px-4 focus:py-2 focus:text-carrara">
         Pular para o conteúdo
@@ -96,7 +117,13 @@ export default function App() {
       <Navbar quantidade={itens.length} onAbrirCarrinho={abrirCarrinho} />
       <main id="conteudo">
         <Hero iniciar={!mostrarIntro} />
-        <CeiasShowcase selecionada={ceiaSelecionada} onSelecionar={setCeiaSelecionada} onAdicionar={adicionarCeia} />
+        <CeiasShowcase
+          selecionada={ceiaSelecionada}
+          onSelecionar={setCeiaSelecionada}
+          selecoes={selecoes}
+          onAlterarExtra={alterarMarcado}
+          onAdicionar={adicionarCeia}
+        />
         <BrindeBolsa />
         <ComoEncomendar />
       </main>
@@ -104,10 +131,19 @@ export default function App() {
       {/* O botão flutuante espera a escolha de cookies para não ficar por cima do aviso. */}
       {!carrinhoAberto && !mostrarIntro && privacidade !== null && <FloatingWhatsApp />}
       <AnimatePresence>
-        {!mostrarIntro && privacidade === null && <AvisoPrivacidade onEscolher={escolherPrivacidade} />}
+        {/* Some enquanto o carrinho está aberto: no celular ele cobria o botão de enviar o pedido. */}
+        {!mostrarIntro && !carrinhoAberto && privacidade === null && <AvisoPrivacidade onEscolher={escolherPrivacidade} />}
       </AnimatePresence>
 
-      <OrderDrawer aberto={carrinhoAberto} itens={itens} despachar={despachar} onFechar={fecharCarrinho} />
+      <OrderDrawer
+        aberto={carrinhoAberto}
+        itens={itens}
+        marcados={marcados}
+        despachar={despachar}
+        onIncluirMarcados={incluirMarcados}
+        onConcluir={concluirPedido}
+        onFechar={fecharCarrinho}
+      />
 
       <AnimatePresence>
         {aviso && (
@@ -132,6 +168,6 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-    </>
+    </EscolhaContext.Provider>
   );
 }

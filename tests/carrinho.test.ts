@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MAX_EXTRA, MAX_ITENS_SALVOS, carrinhoReducer, sanitizarCarrinho } from '../src/lib/carrinho.ts';
+import { MAX_EXTRA, MAX_ITENS_SALVOS, carrinhoReducer, sanitizarCarrinho, selecoesPendentes, sobraAoIncluir } from '../src/lib/carrinho.ts';
 import type { ItemCarrinho } from '../src/types.ts';
 
 const vazio: ItemCarrinho[] = [];
@@ -28,6 +28,33 @@ test('remove item e limpa carrinho', () => {
   const um = carrinhoReducer(vazio, { tipo: 'adicionar', itens: [ceia('x')] });
   assert.deepEqual(carrinhoReducer(um, { tipo: 'remover', uid: 'x' }), []);
   assert.deepEqual(carrinhoReducer(um, { tipo: 'limpar' }), []);
+});
+
+test('incluir adicionais marcados soma na ceia igual que já está no pedido, sem duplicar a ceia', () => {
+  const base: ItemCarrinho[] = [ceia('a'), ceia('b', { farofa: 9 })];
+  const depois = carrinhoReducer(base, { tipo: 'incluirExtras', item: ceia('novo', { farofa: 3, pudim: 1 }) });
+  assert.deepEqual(depois, [ceia('a'), ceia('b', { farofa: MAX_EXTRA, pudim: 1 })]);
+  assert.deepEqual(base[1].extras, { farofa: 9 });
+});
+
+test('incluir adicionais de uma ceia que não está no pedido adiciona a ceia com eles', () => {
+  const base: ItemCarrinho[] = [ceia('a')];
+  const nova: ItemCarrinho = { uid: 'n', ceiaId: 'ceia-6-8', extras: { pudim: 2 } };
+  assert.deepEqual(carrinhoReducer(base, { tipo: 'incluirExtras', item: nova }), [ceia('a'), nova]);
+});
+
+test('o que passa do limite ao incluir continua marcado, sem sumir porção nenhuma', () => {
+  const base: ItemCarrinho[] = [ceia('a', { farofa: 8 })];
+  assert.deepEqual(sobraAoIncluir(base, ceia('s', { farofa: 5, pudim: 2 })), { farofa: 3 });
+  assert.deepEqual(sobraAoIncluir(base, ceia('s', { farofa: 2 })), {});
+  assert.deepEqual(sobraAoIncluir(base, { uid: 's', ceiaId: 'ceia-6-8', extras: { farofa: 10 } }), {});
+});
+
+test('seleções marcadas na tela viram itens pendentes só quando têm adicionais', () => {
+  assert.deepEqual(selecoesPendentes({ 'ceia-4': { farofa: 1 }, 'ceia-6-8': {} }), [
+    { uid: 'selecao-ceia-4', ceiaId: 'ceia-4', extras: { farofa: 1 } },
+  ]);
+  assert.deepEqual(selecoesPendentes({}), []);
 });
 
 test('sanitiza carrinho salvo no navegador descartando dados inválidos e uids repetidos', () => {

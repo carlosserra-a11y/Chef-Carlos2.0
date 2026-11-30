@@ -1,6 +1,6 @@
 import { MapPin } from 'lucide-react';
-import { INSTAGRAM_URL, INSTAGRAM_USUARIO, WHATSAPP_EXIBICAO, WHATSAPP_NUMERO, foto } from '../data/menuData.ts';
-import { linkWhatsApp } from '../lib/pedido.ts';
+import { INSTAGRAM_URL, INSTAGRAM_USUARIO, WHATSAPP_EXIBICAO, foto } from '../data/menuData.ts';
+import { useLinkWhatsApp } from '../hooks/useLinkWhatsApp.ts';
 import { InstagramIcon, WhatsAppIcon } from './ui/BrandIcons.tsx';
 import { Logo } from './ui/Logo.tsx';
 import { Reveal } from './ui/Reveal.tsx';
@@ -19,6 +19,8 @@ type Props = {
 
 export function Footer({ onPreferenciasPrivacidade }: Props) {
   const ano = new Date().getFullYear();
+  const linkDestaque = useLinkWhatsApp(MENSAGEM);
+  const linkContato = useLinkWhatsApp();
   return (
     <footer id="contato" className="relative overflow-hidden bg-tinta text-carrara">
       <div className="absolute inset-0 opacity-25" aria-hidden="true">
@@ -37,9 +39,7 @@ export function Footer({ onPreferenciasPrivacidade }: Props) {
           </p>
           <div className="mt-9 flex flex-wrap justify-center gap-3">
             <a
-              href={linkWhatsApp(WHATSAPP_NUMERO, MENSAGEM)}
-              target="_blank"
-              rel="noopener noreferrer"
+              {...linkDestaque}
               className="inline-flex items-center gap-2 rounded-full bg-whatsapp px-7 py-4 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:brightness-110"
             >
               <WhatsAppIcon /> {WHATSAPP_EXIBICAO}
@@ -78,7 +78,7 @@ export function Footer({ onPreferenciasPrivacidade }: Props) {
             <p className="text-xs font-semibold uppercase tracking-[0.25em] text-ouro">Contato</p>
             <ul className="mt-4 space-y-3 text-sm text-carrara/75">
               <li>
-                <a href={linkWhatsApp(WHATSAPP_NUMERO)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 hover:text-carrara">
+                <a {...linkContato} className="inline-flex items-center gap-2 hover:text-carrara">
                   <WhatsAppIcon className="size-4" /> {WHATSAPP_EXIBICAO}
                 </a>
               </li>

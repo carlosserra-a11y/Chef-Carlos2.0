@@ -3,6 +3,11 @@
 const DATA_ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DIA_MS = 86_400_000;
 
+/** Data local no formato aaaa-mm-dd. */
+export function dataLocalIso(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /** Dias inteiros de `hoje` (data local) até `alvoIso` (aaaa-mm-dd); zero no dia e depois dele. */
 export function diasAte(alvoIso: string, hoje: Date): number {
   const m = DATA_ISO.exec(alvoIso);

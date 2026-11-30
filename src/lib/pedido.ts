@@ -1,9 +1,10 @@
 // Pedido: resumo do carrinho, validação do formulário e mensagem para o WhatsApp.
-import type { Ceia, Extra, ItemCarrinho } from '../types.ts';
+import type { Ceia, CeiaId, Extra, ItemCarrinho } from '../types.ts';
 import { formatarBRL } from './formato.ts';
 
 export interface LinhaExtra {
   nome: string;
+  nomeCurto?: string;
   porcao: string;
   quantidade: number;
   preco?: number;
@@ -12,6 +13,7 @@ export interface LinhaExtra {
 export interface LinhaCeia {
   uid: string;
   nome: string;
+  pessoas: string;
   preco: number;
   extras: LinhaExtra[];
 }
@@ -35,9 +37,9 @@ export function resumirPedido(itens: readonly ItemCarrinho[], catalogo: Catalogo
     if (!ceia) return [];
     const extras = Object.entries(item.extras).flatMap(([id, quantidade]): LinhaExtra[] => {
       const extra = catalogo.extras.find((e) => e.id === id);
-      return extra ? [{ nome: extra.nome, porcao: extra.porcao, quantidade, preco: extra.preco }] : [];
+      return extra ? [{ nome: extra.nome, nomeCurto: extra.nomeCurto, porcao: extra.porcao, quantidade, preco: extra.preco }] : [];
     });
-    return [{ uid: item.uid, nome: ceia.nome, preco: ceia.preco, extras }];
+    return [{ uid: item.uid, nome: ceia.nome, pessoas: ceia.pessoas, preco: ceia.preco, extras }];
   });
   const total = centavos(
     ceias.reduce((soma, c) => soma + c.preco + c.extras.reduce((s, e) => s + (e.preco ?? 0) * e.quantidade, 0), 0),
@@ -120,11 +122,6 @@ export function pedidosAbertos(hojeIso: string, prazoIso: string): boolean {
   return hojeIso <= prazoIso;
 }
 
-const linhaExtra = (e: LinhaExtra): string =>
-  `   + ${e.quantidade}x ${e.nome} (${e.porcao}) — ${
-    e.preco === undefined ? 'valor a combinar' : formatarBRL(e.preco * e.quantidade)
-  }`;
-
 export interface CondicoesPedido {
   /** Texto fixo da entrega (ex.: "24/12, a partir das 12h, com rastreio de entrega"). */
   entrega: string;
@@ -146,38 +143,178 @@ export function dividirPagamento(total: number): DivisaoPagamento {
   return { noPedido: noPedidoCentavos / 100, naEntrega: (totalCentavos - noPedidoCentavos) / 100 };
 }
 
-/** `numeroCliente` é o número sequencial da pessoa (1, 2, 3…), que o Chef usa para identificar o pedido. */
-export function montarMensagem(
-  resumo: ResumoPedido,
-  cliente: DadosCliente,
-  condicoes: CondicoesPedido,
-  numeroCliente: number | null = null,
-): string {
+/** Dados do formulário: só o envio pelo carrinho tem; os botões de contato mandam apenas a escolha. */
+export interface DadosPedido {
+  cliente: DadosCliente;
+  condicoes: CondicoesPedido;
+  /** Número sequencial da pessoa (1, 2, 3…), que o Chef usa para identificar o pedido. */
+  numeroCliente: number | null;
+}
+
+export interface OpcoesMensagem {
+  /** Adicionais marcados na tela mas ainda fora do pedido: vão à parte, sem entrar no total. */
+  foraDoPedido?: readonly ItemCarrinho[];
+  pedido?: DadosPedido;
+  /** Ceia do botão "Tirar dúvidas" quando ela não aparece em nenhum outro ponto da mensagem. */
+  duvidaSobre?: CeiaId;
+}
+
+/** Tamanho dos rótulos; os menores só são usados quando o link passaria de LIMITE_LINK. Nenhum omite itens. */
+export type Rotulos = 'completos' | 'curtos' | 'agrupados';
+const ROTULOS: readonly Rotulos[] = ['completos', 'curtos', 'agrupados'];
+
+/** Teto do link: o WhatsApp aceitou 16 mil caracteres nos testes; a folga cobre navegadores de outros apps. */
+export const LIMITE_LINK = 8000;
+
+const PERGUNTA_FINAL = 'Poderia me passar as datas disponíveis?';
+
+// Espaço comum no lugar do espaço inseparável do Intl: a mensagem fica mais curta e fácil de copiar.
+const reais = (valor: number): string => formatarBRL(valor).replace(/ /g, ' ');
+
+const valorExtra = (e: LinhaExtra): string => (e.preco === undefined ? 'valor a combinar' : reais(e.preco * e.quantidade));
+
+const extraNaLinha = (e: LinhaExtra, rotulos: Rotulos): string => {
+  const nome = rotulos === 'completos' ? `${e.nome} (${e.porcao})` : (e.nomeCurto ?? e.nome);
+  return `${nome} x${e.quantidade} – ${valorExtra(e)}`;
+};
+
+const blocoCeia = (c: LinhaCeia, rotulos: Rotulos): string[] => [
+  `🎄 Ceia: ${c.nome}${rotulos === 'completos' ? ` (${c.pessoas})` : ''} – ${reais(c.preco)}`,
+  '➕ Adicionais:',
+  ...(c.extras.length > 0 ? c.extras.map((e) => `• ${extraNaLinha(e, rotulos)}`) : ['Sem adicionais']),
+];
+
+const emUmaLinha = (c: LinhaCeia, rotulos: Rotulos): string =>
+  c.extras.length > 0 ? c.extras.map((e) => extraNaLinha(e, rotulos)).join('; ') : 'Sem adicionais';
+
+/** Ceias iguais (mesmo tamanho e mesmos adicionais) viram uma linha com a quantidade. */
+function ceiasAgrupadas(ceias: readonly LinhaCeia[]): string[] {
+  const grupos = ceias.reduce((mapa, c) => {
+    const descricao = `${c.nome} (${reais(c.preco)}) | ${emUmaLinha(c, 'agrupados')}`;
+    return mapa.set(descricao, (mapa.get(descricao) ?? 0) + 1);
+  }, new Map<string, number>());
+  return ['🎄 Ceias (adicionais de cada uma):', ...[...grupos].map(([descricao, qtd]) => `• ${qtd}x ${descricao}`)];
+}
+
+function blocoPedido({ cliente, condicoes, numeroCliente }: DadosPedido, total: number): string[] {
   const rotuloCliente = numeroCliente ? `*Cliente nº ${numeroCliente}:*` : '*Cliente:*';
-  const pagamento = dividirPagamento(resumo.total);
-  const linhas = [
-    'Olá, Chef Carlos! Quero encomendar minha ceia pelo site.',
+  const pagamento = dividirPagamento(total);
+  const observacoes = textoSeguro(cliente.observacoes);
+  return [
+    `*Pagamento:* ${condicoes.pagamento}`,
+    `• 50% na hora do pedido: ${reais(pagamento.noPedido)}`,
+    `• 50% na entrega: ${reais(pagamento.naEntrega)}`,
     '',
     `${rotuloCliente} ${textoSeguro(cliente.nome)}`,
     `*Endereço:* ${textoSeguro(cliente.endereco)}`,
     `*Entrega:* ${condicoes.entrega}`,
     `*Brinde:* ${condicoes.brinde}`,
+    ...(observacoes ? [`*Observações:* ${observacoes}`] : []),
     '',
-    '*Ceias*',
-    ...resumo.ceias.flatMap((c) => [`• ${c.nome} — ${formatarBRL(c.preco)}`, ...c.extras.map(linhaExtra)]),
-    '',
-    `*Total:* ${formatarBRL(resumo.total)}`,
-    `*Pagamento:* ${condicoes.pagamento}`,
-    `• 50% na hora do pedido: ${formatarBRL(pagamento.noPedido)}`,
-    `• 50% na entrega: ${formatarBRL(pagamento.naEntrega)}`,
   ];
-  if (resumo.temValorACombinar) linhas.push('_Extras sem preço na tabela: valores a combinar por aqui._');
-  const obs = textoSeguro(cliente.observacoes);
-  if (obs) linhas.push('', `*Observações:* ${obs}`);
-  return linhas.join('\n');
 }
 
+/**
+ * Única mensagem do site para o WhatsApp: ceias, quantas pessoas, todos os adicionais com quantidade e
+ * valor, total e o pedido de datas. Devolve null sem ceia no carrinho, para nunca sair mensagem incompleta.
+ */
+export function montarMensagemWhatsApp(
+  carrinho: readonly ItemCarrinho[],
+  catalogo: Catalogo,
+  { foraDoPedido = [], pedido, duvidaSobre }: OpcoesMensagem = {},
+  rotulos: Rotulos = 'completos',
+): string | null {
+  const resumo = resumirPedido(carrinho, catalogo);
+  if (resumo.ceias.length === 0) return null;
+  const fora = resumirPedido(foraDoPedido, catalogo).ceias;
+  const duvida = catalogo.ceias.find((c) => c.id === duvidaSobre);
+  return [
+    'Olá, Chef Carlos! Tenho interesse na Ceia de Natal.',
+    ...(rotulos === 'agrupados' ? ceiasAgrupadas(resumo.ceias) : resumo.ceias.flatMap((c) => blocoCeia(c, rotulos))),
+    `💰 Total: ${reais(resumo.total)}`,
+    ...(resumo.temValorACombinar ? ['_Extras sem preço na tabela: valores a combinar por aqui._'] : []),
+    ...(pedido ? blocoPedido(pedido, resumo.total) : []),
+    ...(fora.length > 0
+      ? ['📝 Também marquei no site (fora do total):', ...fora.map((c) => `• ${c.nome}: ${emUmaLinha(c, rotulos)}`)]
+      : []),
+    ...(duvida ? [`❓ Também quero saber sobre: ${duvida.nome}`] : []),
+    PERGUNTA_FINAL,
+  ].join('\n');
+}
+
+/**
+ * api.whatsapp.com em vez de wa.me: o redirecionamento do wa.me troca os emojis (🎄 ➕ 💰) por "�".
+ * É o mesmo serviço oficial, com o número no formato 55 + DDD + número, só dígitos.
+ */
 export function linkWhatsApp(numero: string, texto?: string): string {
-  const base = `https://wa.me/${numero}`;
-  return texto ? `${base}?text=${encodeURIComponent(texto)}` : base;
+  const base = `https://api.whatsapp.com/send?phone=${numero.replace(/\D/g, '')}`;
+  return texto ? `${base}&text=${encodeURIComponent(texto)}` : base;
+}
+
+export interface LinkPedido {
+  link: string;
+  mensagem: string;
+}
+
+/** Monta o link com a mensagem mais detalhada que cabe no limite; null se não houver ceia. */
+export function linkPedidoWhatsApp(
+  numero: string,
+  carrinho: readonly ItemCarrinho[],
+  catalogo: Catalogo,
+  opcoes: OpcoesMensagem = {},
+): LinkPedido | null {
+  let escolhido: LinkPedido | null = null;
+  for (const rotulos of ROTULOS) {
+    const mensagem = montarMensagemWhatsApp(carrinho, catalogo, opcoes, rotulos);
+    if (mensagem === null) return null;
+    escolhido = { mensagem, link: linkWhatsApp(numero, mensagem) };
+    if (escolhido.link.length <= LIMITE_LINK) break;
+  }
+  return escolhido;
+}
+
+/**
+ * O que um botão de contato deve mandar: o carrinho montado; sem carrinho, a ceia na tela (quando o botão
+ * é o dela) ou a primeira com adicionais marcados. Null = o cliente ainda não escolheu nada.
+ */
+function selecaoContato(
+  carrinho: readonly ItemCarrinho[],
+  marcados: readonly ItemCarrinho[],
+  ceiaEmVista?: CeiaId,
+): { itens: readonly ItemCarrinho[]; foraDoPedido: readonly ItemCarrinho[]; duvidaSobre?: CeiaId } | null {
+  if (carrinho.length > 0) {
+    const jaCitada = [...carrinho, ...marcados].some((i) => i.ceiaId === ceiaEmVista);
+    return { itens: carrinho, foraDoPedido: marcados, duvidaSobre: jaCitada ? undefined : ceiaEmVista };
+  }
+  const principal: ItemCarrinho | undefined = ceiaEmVista
+    ? (marcados.find((m) => m.ceiaId === ceiaEmVista) ?? { uid: 'ceia-na-tela', ceiaId: ceiaEmVista, extras: {} })
+    : marcados[0];
+  return principal ? { itens: [principal], foraDoPedido: marcados.filter((m) => m !== principal) } : null;
+}
+
+export function mensagemContato(
+  carrinho: readonly ItemCarrinho[],
+  marcados: readonly ItemCarrinho[],
+  catalogo: Catalogo,
+  ceiaEmVista?: CeiaId,
+): string | null {
+  const selecao = selecaoContato(carrinho, marcados, ceiaEmVista);
+  return selecao && montarMensagemWhatsApp(selecao.itens, catalogo, selecao);
+}
+
+export interface OpcoesContato {
+  numero: string;
+  carrinho: readonly ItemCarrinho[];
+  marcados: readonly ItemCarrinho[];
+  catalogo: Catalogo;
+  /** Texto do botão quando o cliente ainda não escolheu nada. */
+  saudacao?: string;
+  ceiaEmVista?: CeiaId;
+}
+
+/** Link dos botões de contato: leva a escolha atual do cliente; sem escolha, só a saudação do botão. */
+export function linkContato({ numero, carrinho, marcados, catalogo, saudacao, ceiaEmVista }: OpcoesContato): string {
+  const selecao = selecaoContato(carrinho, marcados, ceiaEmVista);
+  const pedido = selecao && linkPedidoWhatsApp(numero, selecao.itens, catalogo, selecao);
+  return pedido ? pedido.link : linkWhatsApp(numero, saudacao);
 }
