@@ -48,6 +48,15 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
 
+      # Prazo da ceia encerrado: o GitHub Pages não lê o _redirects da Netlify, então aqui a página
+      # inicial e a 404 viram a tela de "prazo expirado". Para reabrir o site, apague este passo.
+      - name: Tela de prazo encerrado
+        run: |
+          sed "s#href=\"/encerrado.css\"#href=\"/${REPO_NAME}/encerrado.css\"#" dist/encerrado.html > dist/index.html
+          cp dist/index.html dist/404.html
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'
         with:
